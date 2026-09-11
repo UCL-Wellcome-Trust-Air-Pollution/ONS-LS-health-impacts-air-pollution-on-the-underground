@@ -45,8 +45,4 @@ plot_opts <- list(
         )
   )
 
-# Heat map options -------------------------------------------------------------
-
-heat_map_opts <- list(scale_fill_viridis_c(direction = -1))
-
 # Table options (assume using gt/gtsummary package) ----------------------------

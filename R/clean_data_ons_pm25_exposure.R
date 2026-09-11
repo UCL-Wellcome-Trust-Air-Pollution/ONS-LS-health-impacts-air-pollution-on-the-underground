@@ -26,6 +26,8 @@ clean_data_ons_pm25_exposure <- function(data_ons_pm25_exposure,
   # Change columns to numeric and set "NA" to NA
   data_ons_pm25_exposure_cleaned <- data_ons_pm25_exposure %>%
     
+    mutate(across(starts_with("qual_"), ~ ifelse(. == "TRUE", 1, 0))) %>%
+    
     mutate(across(where(is.character), ~ ifelse(. == "NA", NA_character_, .))) %>%
     
     mutate(across(where(is.character), as.numeric)) %>%
@@ -42,9 +44,9 @@ clean_data_ons_pm25_exposure <- function(data_ons_pm25_exposure,
     # Generate variables 1pm25_a_mid`, `pm25_tfl_mid` & `time_tfl_mid` equal to the midpoint
     # of the lower/upper limits on the average TfL PM2.5 exposure and the journey
     # time specified by the bin lookups
-    mutate(pm25_a_mid = (pm25_a_lower + pm25_a_upper) / 2,
-           pm25_tfl_mid = (pm25_tfl_lower + pm25_tfl_upper) / 2,
-           time_tfl_mid = (time_tfl_lower + time_tfl_upper) / 2) %>%
+    mutate(pm25_a_mid = (pm25_a_b_lower + pm25_a_b_upper) / 2,
+           pm25_tfl_mid = (pm25_tfl_b_lower + pm25_tfl_b_upper) / 2,
+           time_tfl_mid = (time_tfl_b_lower + time_tfl_b_upper) / 2) %>%
     
     # Generate variable `cumulative_pm25_tfl` equal to the product of `pm25_tfl_mid` &
     # `time_tfl_mid` - aim to capture the cumulative exposure for each journey
