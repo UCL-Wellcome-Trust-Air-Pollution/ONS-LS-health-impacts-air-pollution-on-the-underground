@@ -41,15 +41,15 @@ nonparametric_survival_curve <- function(data,
   if(weighted == TRUE & missing(ipw_var)) stop("Please either set 'weighted' = FALSE
                                                or specify a variable to use for IP weights")
   
-  # Check if 'time_var' is NA and filter observations if this is the case - this can happen
+  # Check if 'time_var' is NA and dplyr::filter observations if this is the case - this can happen
   # for cancer outcomes where the individual got cancer before the first census wave
   # We want to start with an event-free population so we remove observations where
   # the event had already occurred by start of follow up
-  data <- data %>% filter(!is.na({{time_var}}))
+  data <- data %>% dplyr::filter(!is.na({{time_var}}))
   
   # Generate tibble of possible event times and exposure levels
   tbl_t <- tibble(t = t_start:t_end)
-  tbl_exposure <- data %>% distinct({{exposure_var}})
+  tbl_exposure <- data %>% dplyr::distinct({{exposure_var}})
   tbl_t_exposure_grid <- crossing(tbl_t, tbl_exposure)
   
   # Extract time, event, and exposure vectors to pass to functions below
@@ -71,16 +71,16 @@ nonparametric_survival_curve <- function(data,
       
       rowwise() %>%
       
-      mutate(
+      dplyr::mutate(
         n_event_unweighted = sum(time_vec == t & event_vec == 1 & exposure_vec == {{exposure_var}}),
         n_event = sum(ipw_vec[time_vec == t & event_vec == 1 & exposure_vec == {{exposure_var}}]),
         n_at_risk = sum(ipw_vec[time_vec >= t & exposure_vec == {{exposure_var}}]),
         hazard_rate = if_else(n_at_risk > 0, n_event / n_at_risk, NA_real_) # if n_at_risk == 0 set to NA
       ) %>%
       
-      ungroup() %>%
+      dplyr::ungroup() %>%
       
-      mutate(
+      dplyr::mutate(
         survival_prob = cumprod(1 - hazard_rate),
         .by = {{exposure_var}}
       ) 
@@ -90,26 +90,33 @@ nonparametric_survival_curve <- function(data,
       
       tbl_survival <- tbl_survival %>%
         
-        # Generate indicator variable for period over which to aggregate
-        mutate(t = t %/% n_years_to_aggregate * n_years_to_aggregate) %>%
+        # Reshape time variable 't' to reflect the time groups to be aggregated. The code below generates
+        # groups of size 'n_years_to_aggregate', and in the case that there are remainders, these remainders
+        # go into the first group
+        dplyr::mutate(remainder = n() %% n_years_to_aggregate, 
+               group = case_when(row_number() <= remainder ~ 1, 
+                                 TRUE ~ ((row_number() - remainder - 1) %/% n_years_to_aggregate) + 1), 
+               .by = {{exposure_var}}) %>% 
+        dplyr::mutate(t = max(t), .by = group) %>% 
+        dplyr::select(-c(remainder, group)) %>%
         
         # Aggregate data to group level. For n_event_unweighted / n_event_weighted, this is just the sum of the total events during the specified time period.
         # For the n_at_risk, it is the n_at_risk in the first of the grouped periods. 
-        summarise(n_event_unweighted = sum(n_event_unweighted, na.rm = TRUE),
+        dplyr::summarise(n_event_unweighted = sum(n_event_unweighted, na.rm = TRUE),
                   n_event = sum(n_event, na.rm = TRUE),
                   n_at_risk = first(n_at_risk),
                   .by = c({{exposure_var}}, t)) %>%
         
         # Recalculate hazard rate and survival probabilities
-        mutate(hazard_rate = if_else(n_at_risk > 0, n_event / n_at_risk, NA_real_)) %>%
+        dplyr::mutate(hazard_rate = if_else(n_at_risk > 0, n_event / n_at_risk, NA_real_)) %>%
         
-        mutate(
+        dplyr::mutate(
           survival_prob = cumprod(1 - hazard_rate),
           .by = {{exposure_var}}
         ) %>%
         
         # Suppress data where counts are below censoring threshold
-        mutate(across(c(n_event_unweighted, n_event, n_at_risk, hazard_rate, survival_prob), ~ if_else(n_event_unweighted < censor_counts_threshold, NA_real_, .)))
+        dplyr::mutate(across(c(n_event_unweighted, n_event, n_at_risk, hazard_rate, survival_prob), ~ if_else(n_event_unweighted < censor_counts_threshold, NA_real_, .)))
       
     } else if(aggregate_across_years == FALSE){
       
@@ -117,7 +124,7 @@ nonparametric_survival_curve <- function(data,
       tbl_survival <- tbl_survival %>%
         
         # Suppress data where counts are below censoring threshold
-        mutate(across(c(n_event_unweighted, n_event, n_at_risk, hazard_rate, survival_prob), ~ if_else(n_event_unweighted < censor_counts_threshold, NA_real_, .))) 
+        dplyr::mutate(across(c(n_event_unweighted, n_event, n_at_risk, hazard_rate, survival_prob), ~ if_else(n_event_unweighted < censor_counts_threshold, NA_real_, .))) 
       
     }
     
@@ -127,16 +134,16 @@ nonparametric_survival_curve <- function(data,
       
       rowwise() %>%
       
-      mutate(
+      dplyr::mutate(
         n_event_unweighted = sum(time_vec == t & event_vec == 1 & exposure_vec == {{exposure_var}}),
         n_event = sum(time_vec == t & event_vec == 1 & exposure_vec == {{exposure_var}}),
         n_at_risk = sum(time_vec >= t & exposure_vec == {{exposure_var}}),
         hazard_rate = if_else(n_at_risk > 0, n_event / n_at_risk, NA_real_) # if n_at_risk == 0 set to NA
       ) %>%
       
-      ungroup() %>%
+      dplyr::ungroup() %>%
       
-      mutate(
+      dplyr::mutate(
         survival_prob = cumprod(1 - hazard_rate),
         .by = {{exposure_var}}
       ) 
@@ -146,26 +153,33 @@ nonparametric_survival_curve <- function(data,
       
       tbl_survival <- tbl_survival %>%
         
-        # Generate indicator variable for period over which to aggregate
-        mutate(t = t %/% n_years_to_aggregate * n_years_to_aggregate) %>%
+        # Reshape time variable 't' to reflect the time groups to be aggregated. The code below generates
+        # groups of size 'n_years_to_aggregate', and in the case that there are remainders, these remainders
+        # go into the first group
+        dplyr::mutate(remainder = n() %% n_years_to_aggregate, 
+               group = case_when(row_number() <= remainder ~ 1, 
+                                 TRUE ~ ((row_number() - remainder - 1) %/% n_years_to_aggregate) + 1), 
+               .by = {{exposure_var}}) %>% 
+        dplyr::mutate(t = max(t), .by = group) %>% 
+        dplyr::select(-c(remainder, group)) %>%
         
         # Aggregate data to group level. For n_event_unweighted / n_event_weighted, this is just the sum of the total events during the specified time period.
         # For the n_at_risk, it is the n_at_risk in the first of the grouped periods. 
-        summarise(n_event_unweighted = sum(n_event_unweighted, na.rm = TRUE),
+        dplyr::summarise(n_event_unweighted = sum(n_event_unweighted, na.rm = TRUE),
                   n_event = sum(n_event, na.rm = TRUE),
                   n_at_risk = first(n_at_risk),
                   .by = c({{exposure_var}}, t)) %>%
         
         # Recalculate hazard rate and survival probabilities
-        mutate(hazard_rate = if_else(n_at_risk > 0, n_event / n_at_risk, NA_real_)) %>%
+        dplyr::mutate(hazard_rate = if_else(n_at_risk > 0, n_event / n_at_risk, NA_real_)) %>%
         
-        mutate(
+        dplyr::mutate(
           survival_prob = cumprod(1 - hazard_rate),
           .by = {{exposure_var}}
         ) %>%
         
         # Suppress data where counts are below censoring threshold
-        mutate(across(c(n_event_unweighted, n_event, n_at_risk, hazard_rate, survival_prob), ~ if_else(n_event_unweighted < censor_counts_threshold, NA_real_, .)))
+        dplyr::mutate(across(c(n_event_unweighted, n_event, n_at_risk, hazard_rate, survival_prob), ~ if_else(n_event_unweighted < censor_counts_threshold, NA_real_, .)))
       
     } else if(aggregate_across_years == FALSE){
       
@@ -173,11 +187,18 @@ nonparametric_survival_curve <- function(data,
       tbl_survival <- tbl_survival %>%
         
         # Suppress data where counts are below censoring threshold
-        mutate(across(c(n_event_unweighted, n_event, n_at_risk, hazard_rate, survival_prob), ~ if_else(n_event_unweighted < censor_counts_threshold, NA_real_, .))) 
+        dplyr::mutate(across(c(n_event_unweighted, n_event, n_at_risk, hazard_rate, survival_prob), ~ if_else(n_event_unweighted < censor_counts_threshold, NA_real_, .))) 
       
     }
     
   }
+  
+  # Get final period survival difference
+  tbl_survival <- tbl_survival %>% dplyr::mutate(survival_prob_difference_final_period = {
+    final_1 <- dplyr::slice_max(dplyr::filter(dplyr::pick(dplyr::everything()), !!treated_var == 1), t, n = 1, with_ties = FALSE)$survival_prob
+    final_0 <- dplyr::slice_max(dplyr::filter(dplyr::pick(dplyr::everything()), !!treated_var == 0), t, n = 1, with_ties = FALSE)$survival_prob
+    final_1 - final_0
+  })
   
   return(tbl_survival)
   

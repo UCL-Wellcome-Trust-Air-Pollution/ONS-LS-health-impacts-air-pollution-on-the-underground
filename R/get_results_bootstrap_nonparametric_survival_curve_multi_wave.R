@@ -55,14 +55,23 @@ get_results_bootstrap_nonparametric_survival_curve_multi_wave <- function(list_d
   time_var <- ensym(time_var)
   event_var <- ensym(event_var)
   exposure_var <- ensym(exposure_var)
-  id_var = ensym(id_var)
+  id_var <- ensym(id_var)
+  
+  # Select relevant variables to pass to future_map
+  list_data_bootstrap_filtered <- lapply(list_data_bootstrap, function(data)
+    
+    data %>% select(!!time_var, !!event_var, !!id_var, starts_with(as.character(exposure_var)), starts_with("ipw"))
+    
+  )
   
   # Generate survival curves using future_map. If 'weighted' == TRUE then estimate
   # inverse probability weights first then construct survival curves. If
   # weighted == 'FALSE' then construct survival curves directly
   if(weighted == TRUE){
     
-    results <- future_map(list_data_bootstrap, .options = furrr_options(seed = TRUE),
+    results <- future_map(list_data_bootstrap_filtered, .options = furrr_options(seed = TRUE, 
+                                                      packages = c("rlang", "stringr", "dplyr"), 
+                                                      globals = list(nonparametric_survival_curve_multi_wave = nonparametric_survival_curve_multi_wave)),
                           
                           function(data){
                             
@@ -81,9 +90,12 @@ get_results_bootstrap_nonparametric_survival_curve_multi_wave <- function(list_d
                                                                          n_years_to_aggregate = n_years_to_aggregate)
                             
                           })
+    
   } else if(weighted == FALSE){
     
-    results <- future_map(list_data_bootstrap, .options = furrr_options(seed = TRUE),
+    results <- future_map(list_data_bootstrap_filtered, .options = furrr_options(seed = TRUE, 
+                                                      packages = c("rlang", "stringr", "dplyr"),
+                                                      globals = list(nonparametric_survival_curve_multi_wave = nonparametric_survival_curve_multi_wave)),
                           
                           function(data){
                             
@@ -114,6 +126,6 @@ get_results_bootstrap_nonparametric_survival_curve_multi_wave <- function(list_d
     arrange(id, t, {{exposure_var}}) %>%
     
     mutate(survival_prob_difference_final_period = last(survival_prob) - nth(survival_prob, -2),
-                                .by = id)
+                                .by = id) 
   
 }

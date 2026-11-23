@@ -51,21 +51,23 @@ get_survival_curve_g_formula <- function(data,
   
   # Get predictions on full (uncensored) grid
   grid <- data %>%
-    dplyr::select(all_of(c(id_var, covars))) %>%
+    dplyr::select(all_of(c(id_var, trt, covars))) %>%
     dplyr::mutate(.subject = row_number()) %>%
-    expand_grid(t = seq_len(K)) %>%
-    expand_grid(!!trt := c(0,1))
+    expand_grid(t = seq_len(K)) 
   
-  curves <- grid %>% 
+  curves <- dplyr::bind_rows(
+    grid %>% dplyr::mutate(mtp_id = 1),
+    grid %>% dplyr::mutate(!!trt := 0, mtp_id = 2)
+  ) %>% 
     dplyr::mutate(h = predict(haz_fit, newdata = ., type = "response")) %>%
-    dplyr::group_by(.subject, !!sym(trt)) %>%
+    dplyr::group_by(.subject, mtp_id) %>%
     arrange(t, .by_group = TRUE) %>%
     dplyr::mutate(surv_i = cumprod(1 - h)) %>%
     dplyr::ungroup() %>%
     dplyr::summarise(
       hazard = mean(h),
       surv = mean(surv_i),
-      .by = c(trt, "t")
+      .by = c(mtp_id, t)
     )
   
   return(curves)

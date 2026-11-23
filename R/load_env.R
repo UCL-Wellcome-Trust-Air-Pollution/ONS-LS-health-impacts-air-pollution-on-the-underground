@@ -12,6 +12,19 @@
 
 # Colour-blind friendly palette
 
+loco_labels <- c(age = '"Age"',
+                 sex = '"Sex"',
+                 ethnicity = '"Ethnicity"',
+                 tenure = '"Tenure"',
+                 distance_to_work = '"Distance to work"',
+                 long_term_illness = '"Long-term illness"',
+                 car_access = '"Car access"',
+                 econ_activity = '"Economic activity"',
+                 social_class = '"Social class"',
+                 marital_status = '"Marital status"',
+                 pm25_a_mid = '"Ambient PM"[2.5]',
+                 imd_quintile = '"IMD quintile"')
+
 cbb_palette <- c("#0072B2",
                  "#E69F00",
                  "#009E73",
@@ -44,5 +57,9 @@ plot_opts <- list(
     
         )
   )
+
+# Heat map options -------------------------------------------------------------
+
+heat_map_opts <- list(scale_fill_viridis_c(direction = -1))
 
 # Table options (assume using gt/gtsummary package) ----------------------------

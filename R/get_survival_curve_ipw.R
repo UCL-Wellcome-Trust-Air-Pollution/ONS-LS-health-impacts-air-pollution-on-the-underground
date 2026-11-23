@@ -56,7 +56,7 @@ if(weighted){
 long <- dplyr::left_join(long, iptw_df, by = id_var)
 
 cens_den_formula <- as.formula(paste("uncens ~ factor(t) +", trt, "+", covar_str))
-cens_num_formula <- as.formula(paste("uncens ~ factor(t) +", trt))
+cens_num_formula <- as.formula(paste("uncens ~ factor(t)"))
 
 cens_mod_den <- glm(cens_den_formula,
                 family = "binomial",
@@ -79,10 +79,19 @@ long <- long %>% dplyr::mutate(
   long <- long %>% dplyr::mutate(w = 1)
 }
 
-curves <- long %>% 
-  dplyr::summarise(hazard = sum(w * event) / sum(w), .by = c(trt, "t")) %>%
+curves_observed <- long %>%
+  dplyr::mutate(w_obs = if(weighted) ipcw else 1) %>%
+  dplyr::summarise(hazard = sum(w_obs * event) / sum(w_obs), .by = t) %>%
   arrange(t) %>%
-  dplyr::mutate(surv = cumprod(1 - hazard), .by = all_of(trt))
+  dplyr::mutate(surv = cumprod(1 - hazard), mtp_id = 1)
+
+curves_switch <- long %>%
+  dplyr::filter(.data[[trt]] == 0) %>%
+  dplyr::summarise(hazard = swum(w * event) / sum(w), .by = t) %>%
+  arrange(t) %>%
+  dplyr::mutate(surv = cumprod(1 - hazard), mtp_id = 2)
+
+curves <- dplyr::bind_rows(curves_observed, curves_switch)
 
 return(curves)
 

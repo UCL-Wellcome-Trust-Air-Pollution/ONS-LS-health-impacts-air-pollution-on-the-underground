@@ -27,101 +27,98 @@ make_data_underground_train_multi_wave_ipw <- function(data,
   # Generate fresh ID variable (as-if bootstrap rows were all different observations)
   data <- data %>% 
     
-    mutate(id = row_number())
+    dplyr::mutate(id = row_number())
   
   # Estimate IPW for cohort of 1991 tube or train commuters
   data_underground_train_commuters_1991 <- data %>%
     
-    # Select relevant features
-    select(id, transit_1991, paste0(predictors, "_1991")) %>%
+    # dplyr::select relevant features
+    dplyr::select(id, transit_1991, paste0(predictors, "_1991")) %>%
     
     # Generate treatment indicator
-    mutate(underground = factor(if_else(transit_1991 == "Underground", 1, 0))) %>%
+    dplyr::mutate(underground = factor(if_else(transit_1991 == "Underground", 1, 0))) %>%
     
     # Get rid of unused factors
-    mutate(across(where(is.factor), fct_drop)) %>%
+    dplyr::mutate(across(where(is.factor), fct_drop)) %>%
     
     # Estimate inverse probability weights
     estimate_inverse_probability_weights( 
-      exposure_var = underground, 
+      id_var = "id",
+      exposure_var = "underground", 
       predictors = paste0(predictors, "_1991"), 
-      method = method,
-      parallelise = parallelise, 
-      stabilise_ipw = TRUE,
+      n_folds = 5, 
+      stabilise_ipw = FALSE,
       ...) %>%
     
-    # Select ID variable and IPW column and rename to 'ipw_1991'
-    select(id, ipw, underground) %>%
+    # dplyr::select ID variable and IPW column and dplyr::rename to 'ipw_1991'
+    dplyr::select(id, ipw, underground) %>%
     
-    rename(ipw_1991 = ipw,
+    dplyr::rename(ipw_1991 = ipw,
            underground_1991 = underground)
   
   # Estimate IPW for 2001 cohort of tube or train commuters
   data_underground_train_commuters_2001 <- data %>%
     
-    # Select subset of tube or train commuters in 1991 and 2001
-    filter(in_census_2001 == 1,
-           !is.na(cumulative_pm25_tfl_2001),
+    # dplyr::select subset of tube or train commuters in 1991 and 2001
+    dplyr::filter(in_census_2001 == 1,
            transit_2001 %in% c("Underground", "Train")) %>%
     
-    # Filter NA values in covariates (both 1991 and 2001)
-    filter(if_all(ends_with(c("1991", "2001")), ~ !is.na(.))) %>%
+    # dplyr::filter NA values in covariates (both 1991 and 2001)
+    dplyr::filter(if_all(ends_with(c("1991", "2001")), ~ !is.na(.))) %>%
     
-    # Select relevant features
-    select(id, 
+    # dplyr::select relevant features
+    dplyr::select(id, 
            transit_1991, 
            transit_2001, 
            paste0(predictors, "_1991"),
            paste0(predictors, "_2001")) %>%
     
     # Generate treatment indicator
-    mutate(underground = factor(if_else(transit_2001 == "Underground", 1, 0))) %>%
+    dplyr::mutate(underground = factor(if_else(transit_2001 == "Underground", 1, 0))) %>%
     
     # Get rid of unused factors
-    mutate(across(where(is.factor), fct_drop)) %>%
+    dplyr::mutate(across(where(is.factor), fct_drop)) %>%
     
     # Estimate inverse probability weights
     estimate_inverse_probability_weights( 
-      exposure_var = underground, 
+      id_var = "id",
+      exposure_var = "underground", 
       predictors = c(paste0(predictors, "_1991"),
                      paste0(predictors, "_2001"),
                      "transit_1991"), 
-      method = method,
-      parallelise = parallelise, 
+      n_folds = 5, 
       stabilise_ipw = FALSE,
       ...) %>%
     
     # Estimate numerator for stabilised IPW non-parametrically (treatment probability conditional on past treatment)
-    mutate(ipw_numerator = sum(underground == 1, na.rm = TRUE) / n(), .by = transit_1991) %>% 
+    dplyr::mutate(ipw_numerator = sum(underground == 1, na.rm = TRUE) / n(), .by = transit_1991) %>% 
     
-    # Select ID variable and IPW column
-    select(id, ipw, ipw_numerator, underground) %>%
+    # dplyr::select ID variable and IPW column
+    dplyr::select(id, ipw, ipw_numerator, underground) %>%
     
-    rename(ipw_2001 = ipw,
+    dplyr::rename(ipw_2001 = ipw,
            ipw_numerator_2001 = ipw_numerator,
            underground_2001 = underground) %>%
 
     # Stabilise IP weights
-    mutate(ipw_2001 = if_else(underground_2001 == 1,
+    dplyr::mutate(ipw_2001 = if_else(underground_2001 == 1,
                               ipw_numerator_2001 * ipw_2001,
                               (1 - ipw_numerator_2001) * ipw_2001))
   
   # Estimate IPW for 2011 cohort of tube or train commuters
   data_underground_train_commuters_2011 <- data %>%
     
-    # Select subset of tube or train commuters in 2011
-    filter(in_census_2001 == 1,
+    # dplyr::select subset of tube or train commuters in 2011
+    dplyr::filter(in_census_2001 == 1,
            in_census_2011 == 1,
-           !is.na(cumulative_pm25_tfl_2001),
-           !is.na(cumulative_pm25_tfl_2011),
            transit_2001 %in% c("Underground", "Train"),
            transit_2011 %in% c("Underground", "Train")) %>%
     
-    # Filter NA values in covariates (1991, 2001, and 2011)
-    filter(if_all(ends_with(c("1991", "2001", "2011")), ~ !is.na(.))) %>%
+    # dplyr::filter NA values in covariates (1991, 2001, and 2011)
+    dplyr::filter(if_all(ends_with(c("1991", "2001", "2011")), ~ !is.na(.))) %>%
     
-    # Select relevant features
-    select(id, 
+    # dplyr::select relevant features
+    dplyr::select(id, 
            transit_1991, 
            transit_2001,
            transit_2011,
@@ -130,45 +127,45 @@ make_data_underground_train_multi_wave_ipw <- function(data,
            paste0(predictors, "_2011")) %>%
     
     # Generate treatment indicator
-    mutate(underground = factor(if_else(transit_2011 == "Underground", 1, 0))) %>%
+    dplyr::mutate(underground = factor(if_else(transit_2011 == "Underground", 1, 0))) %>%
     
     # Get rid of unused factors
-    mutate(across(where(is.factor), fct_drop)) %>%
+    dplyr::mutate(across(where(is.factor), fct_drop)) %>%
     
     # Estimate inverse probability weights
-    estimate_inverse_probability_weights( 
-      exposure_var = underground, 
+    estimate_inverse_probability_weights(
+      id_var = "id",
+      exposure_var = "underground", 
       predictors = c(paste0(predictors, "_1991"),
                      paste0(predictors, "_2001"),
                      paste0(predictors, "_2011"),
                      "transit_1991",
-                     "transit_2001"), 
-      method = method,
-      parallelise = parallelise, 
+                     "transit_2001"),
+      n_folds = 5,
       stabilise_ipw = FALSE,
       ...) %>%
     
     # Estimate numerator for stabilised IPW non-parametrically (treatment probability conditional on past treatment)
-    mutate(ipw_numerator = sum(underground == 1, na.rm = TRUE) / n(), .by = c(transit_1991, transit_2001)) %>%
+    dplyr::mutate(ipw_numerator = sum(underground == 1, na.rm = TRUE) / n(), .by = c(transit_1991, transit_2001)) %>%
     
-    # Select ID variable and IPW column and rename to 'ipw_1991'
-    select(id, ipw, ipw_numerator, underground) %>%
+    # dplyr::select ID variable and IPW column and dplyr::rename to 'ipw_1991'
+    dplyr::select(id, ipw, ipw_numerator, underground) %>%
     
-    rename(ipw_2011 = ipw,
+    dplyr::rename(ipw_2011 = ipw,
            ipw_numerator_2011 = ipw_numerator,
            underground_2011 = underground) %>%
     
     # Stabilise IP weights
-    mutate(ipw_2011 = if_else(underground_2011 == 1,
+    dplyr::mutate(ipw_2011 = if_else(underground_2011 == 1,
                               ipw_numerator_2011 * ipw_2011,
                               (1 - ipw_numerator_2011) * ipw_2011))
   
   # Generate final wide data frame with merged IP weights for each Census wave
   data_underground_train_commuters <- data %>%
     
-    left_join(data_underground_train_commuters_1991, by = "id") %>%
-    left_join(data_underground_train_commuters_2001, by = "id") %>%
-    left_join(data_underground_train_commuters_2011, by = "id")
+    dplyr::left_join(data_underground_train_commuters_1991, by = "id") %>%
+    dplyr::left_join(data_underground_train_commuters_2001, by = "id") %>%
+    dplyr::left_join(data_underground_train_commuters_2011, by = "id")
   
   return(data_underground_train_commuters)
 }

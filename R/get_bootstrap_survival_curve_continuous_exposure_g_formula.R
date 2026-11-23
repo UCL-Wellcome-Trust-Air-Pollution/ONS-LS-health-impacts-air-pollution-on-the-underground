@@ -31,7 +31,7 @@
 # @ param 'n_years_to_aggregate' - number of years to aggregate over (must be specified if 'aggregate_over_years' is TRUE)
 # @ return `results` - dataframe of estimated survival curves across main data + each bootstrap replication
 
-get_bootstrap_survival_curve_continuous_exposure_g_formula <- function(list_data_bootstrap,
+get_bootstrap_survival_curve_continuous_exposure_g_formula <- function(data,
                                          time_var,
                                          event_var,
                                          treated_var,
@@ -53,137 +53,131 @@ get_bootstrap_survival_curve_continuous_exposure_g_formula <- function(list_data
   
   # Expand dataset to person-time format with (t_end - t_start + 1) rows
   n_periods <- t_end - t_start + 1
-  
-  # Generate results from bootstrap samples
-  results <- future_map(list_data_bootstrap, .options = furrr_options(seed = TRUE),
-                        
-                        function(data){
-                          
-                          # Subset data to remove rows where the 'time_var' is equal to zero - this can happen
-                          # when individuals had cancer prior to start of follow up (1991)
-                          data <- filter(data, !is.na({{time_var}}))
-                          
-                          # Generate new unique ID column (necessary for bootstrap samples)
-                          data <- data %>% mutate(id = row_number())
-  
-  data_person_time <- do.call("rbind", replicate(n_periods, data, simplify = FALSE)) %>%
-    
-    arrange(id) %>%
-    
-    # Create new time variable (starting with t = 0)
-    mutate(t = row_number() - 1,
-           .by = id) %>%
-    
-    # Create 'event_id' variable equal to 1 if the event time is <= t
-    mutate(event_id = if_else(!!time_var <= t & !!event_var == 1, 1, 0)) %>%
-    
-    # Mutate 'event_id' variable so that final row with non-NA outcome data is either
-    # the administrative censoring date or the first date of the event (but this means
-    # that the rows are retained to formulate predictions in the steps below)
-    mutate(time_since_event = cumsum(event_id),
-           .by = id) %>%
-    
-    mutate(event_id = if_else(time_since_event <= 1, event_id, NA_real_)) %>%
-    
-    select(-time_since_event) %>%
-    
-    # set event_id to factor with levels "yes" / "no" to avoid make.names error
-    mutate(event_id = factor(event_id)) %>%
-    mutate(event_id := fct_recode(event_id, "yes" = "1", "no" = "0"))
-  
-  # Create copy of the person-time dataset for prediction with treatment variable scaled by scaling factor
-  data_person_time_scaled_treatment <- mutate(data_person_time, "{{treated_var}}" := exposure_scaling_factor * !!treated_var)
-  
-  # Estimate model for the conditional hazards
-  
-  # Generate formula to pass to model - including time fixed effects
-  fmla <- formula(paste("event_id ~ factor(t) + ",
-                        as_string(treated_var),
-                        " + ",
-                        paste0(linear_predictors, collapse = " + ")))
-
-  # Train model on the training data 
-  mod <- glm(fmla, data = data_person_time, family = "binomial")
-
-  # Generate predicted conditional hazards on synthetic dataset and original data
-  conditional_hazard_true <- predict(mod, data_person_time, type = "response")
-  conditional_hazard_counterfactual <- predict(mod, data_person_time_scaled_treatment, type = "response")
-
-  # Merge estimated conditional hazards to the original data and generate cumulative
-  # survival probabilities for each individual (defined as cumulative product of 1 minus the conditional hazard)
-  data_person_time <- cbind(data_person_time,
-                            conditional_hazard_true,
-                            conditional_hazard_counterfactual) %>%
-
-    arrange(id, t) %>%
-
-    mutate(conditional_survival_prob_true = cumprod(1 - conditional_hazard_true),
-           conditional_survival_prob_counterfactual = cumprod(1 - conditional_hazard_counterfactual),
-           .by = id)
-
-  # Standardise conditional survival probabilities to empirical distribution of the confounders
-  # by averaging across individuals for each time t (bit hacky but reset suffix on survival prob variable
-  # to 'treated' and 'untreated' to faciliate easy pivot_longer and then change back to 'True' and 'Counterfactual')
-  tbl_survival <- data_person_time %>%
-
-    summarise(n_event_unweighted = sum(!!time_var == t & !!event_var == 1),
-              survival_prob_treated = mean(conditional_survival_prob_true),
-              survival_prob_untreated = mean(conditional_survival_prob_counterfactual),
-              .by = t) %>%
-
-    pivot_longer(-c(t, n_event_unweighted), 
-                 names_pattern = "(.*)_(treated|untreated)",
-                 names_to = c(".value", as_string(ensym(treated_var)))) %>%
-
-    mutate("{{treated_var}}" := factor(if_else(!!treated_var == "treated", "True", "Counterfactual")))
-  
-  # If aggregating marginal survival probabilities across multiple years, do so here
-  # Because the yearly marginal survival probabilities are already based on the cumulative
-  # individual-level conditional survival probabilities, we only need to take the last
-  # value of the marginal survival probability in the time groups defined by the 'n_years_to_aggregate' 
-  # variable
-  if(aggregate_across_years == TRUE){
-    
-    tbl_survival <- tbl_survival %>%
-      
-      # Generate time group variable grouping together years in clusters of size 'n_years_to_aggregate' 
-      # Generate indicator variable for period over which to aggregate
-      mutate(t = t %/% n_years_to_aggregate * n_years_to_aggregate) %>%
-      
-      # Generate marginal survival probabilities in treated/untreated group and count
-      # unweighted number of events by year group - this is the mean of n_event_unweighted
-      # because the pivot_longer command will create two copies of n_event_unweighted
-      # for each t
-      summarise(n_event_unweighted = mean(n_event_unweighted, na.rm = TRUE),
-                survival_prob = last(survival_prob),
-                .by = c(!!treated_var, t)) %>%
-      
-      # Suppress data where counts are below censoring threshold
-      mutate(across(c(n_event_unweighted, survival_prob), ~ if_else(n_event_unweighted < censor_counts_threshold, NA_real_, .)))
-    
-  } else if(aggregate_across_years == FALSE){
-    
-    tbl_survival <- tbl_survival %>%
-      
-      # Suppress data where counts are below censoring threshold
-      mutate(across(c(n_event_unweighted, survival_prob), ~ if_else(n_event_unweighted < censor_counts_threshold, NA_real_, .)))
-    
-  }
-  
-  return(tbl_survival)
-  
-                        })
-  
-  # Join IDs to output dataframes and unlist into single dataframe
-  results <- imap(results, ~ .x %>% mutate(id = .y)) %>% bind_rows()
-  
-  # Generate new column capturing the final period risk difference (arrange by time, treatment variable, and bootstrap replication
-  # so only need to take the last value for survival_prob and subtract the second-last)
-  results <- results %>% 
-    
-    arrange(id, t, {{treated_var}}) %>%
-    
-    mutate(survival_prob_difference_final_period = last(survival_prob) - nth(survival_prob, -2),
-           .by = id)
+                            
+                            # Subset data to remove rows where the 'time_var' is equal to zero - this can happen
+                            # when individuals had cancer prior to start of follow up (1991)
+                            data <- dplyr::filter(data, !is.na({{time_var}})) %>%
+                              
+                              dplyr::select({{time_var}}, {{event_var}}, {{treated_var}}, linear_predictors) 
+                            
+                            # Generate new unique ID column (necessary for bootstrap samples)
+                            data <- data %>% dplyr::mutate(id = row_number())
+                            
+                            data_person_time <- do.call("rbind", replicate(n_periods, data, simplify = FALSE)) %>%
+                              
+                              arrange(id) %>%
+                              
+                              # Create new time variable (starting with t = 0)
+                              dplyr::mutate(t = row_number() - 1,
+                                     .by = id) %>%
+                              
+                              # Create 'event_id' variable equal to 1 if the event time is <= t
+                              dplyr::mutate(event_id = if_else(!!time_var <= t & !!event_var == 1, 1, 0)) %>%
+                              
+                              # dplyr::mutate 'event_id' variable so that final row with non-NA outcome data is either
+                              # the administrative censoring date or the first date of the event (but this means
+                              # that the rows are retained to formulate predictions in the steps below)
+                              dplyr::mutate(time_since_event = cumsum(event_id),
+                                     .by = id) %>%
+                              
+                              dplyr::mutate(event_id = if_else(time_since_event <= 1, event_id, NA_real_)) %>%
+                              
+                              dplyr::select(-time_since_event) %>%
+                              
+                              # set event_id to factor with levels "yes" / "no" to avoid make.names error
+                              dplyr::mutate(event_id = factor(event_id)) %>%
+                              dplyr::mutate(event_id := fct_recode(event_id, "yes" = "1", "no" = "0")) 
+                            
+                            # Create copy of the person-time dataset for prediction with treatment variable scaled by scaling factor
+                            data_person_time_scaled_treatment <- dplyr::mutate(data_person_time, "{{treated_var}}" := exposure_scaling_factor * !!treated_var)
+                            
+                            # Estimate model for the conditional hazards
+                            
+                            # Generate formula to pass to model - including time fixed effects
+                            fmla <- formula(paste("event_id ~ factor(t) + ",
+                                                  as_string(treated_var),
+                                                  " + ",
+                                                  paste0(linear_predictors, collapse = " + ")))
+                            
+                            # Train model on the training data 
+                            mod <- glm(fmla, data = data_person_time, family = binomial())
+                            
+                            # Generate predicted conditional hazards on synthetic dataset and original data
+                            conditional_hazard_true <- predict(mod, data_person_time, type = "response")
+                            conditional_hazard_counterfactual <- predict(mod, data_person_time_scaled_treatment, type = "response")
+                            
+                            # Merge estimated conditional hazards to the original data and generate cumulative
+                            # survival probabilities for each individual (defined as cumulative product of 1 minus the conditional hazard)
+                            data_person_time <- cbind(data_person_time,
+                                                      conditional_hazard_true,
+                                                      conditional_hazard_counterfactual) %>%
+                              
+                              arrange(id, t) %>%
+                              
+                              dplyr::mutate(conditional_survival_prob_true = cumprod(1 - conditional_hazard_true),
+                                     conditional_survival_prob_counterfactual = cumprod(1 - conditional_hazard_counterfactual),
+                                     .by = id)
+                            
+                            # Standardise conditional survival probabilities to empirical distribution of the confounders
+                            # by averaging across individuals for each time t (bit hacky but reset suffix on survival prob variable
+                            # to 'treated' and 'untreated' to faciliate easy pivot_longer and then change back to 'True' and 'Counterfactual')
+                            tbl_survival <- data_person_time %>%
+                              
+                              dplyr::summarise(n_event_unweighted = sum(!!time_var == t & !!event_var == 1),
+                                        survival_prob_treated = mean(conditional_survival_prob_true),
+                                        survival_prob_untreated = mean(conditional_survival_prob_counterfactual),
+                                        .by = t) %>%
+                              
+                              pivot_longer(-c(t, n_event_unweighted), 
+                                           names_pattern = "(.*)_(treated|untreated)",
+                                           names_to = c(".value", as_string(ensym(treated_var)))) %>%
+                              
+                              dplyr::mutate("{{treated_var}}" := factor(if_else(!!treated_var == "treated", "True", "Counterfactual")))
+                            
+                            # If aggregating marginal survival probabilities across multiple years, do so here
+                            # Because the yearly marginal survival probabilities are already based on the cumulative
+                            # individual-level conditional survival probabilities, we only need to take the last
+                            # value of the marginal survival probability in the time groups defined by the 'n_years_to_aggregate' 
+                            # variable
+                            if(aggregate_across_years == TRUE){
+                              
+                              tbl_survival <- tbl_survival %>%
+                                
+                                # Reshape time variable 't' to reflect the time groups to be aggregated. The code below generates
+                                # groups of size 'n_years_to_aggregate', and in the case that there are remainders, these remainders
+                                # go into the first group
+                                dplyr::mutate(remainder = n() %% n_years_to_aggregate, 
+                                       group = case_when(row_number() <= remainder ~ 1, 
+                                                         TRUE ~ ((row_number() - remainder - 1) %/% n_years_to_aggregate) + 1), 
+                                       .by = !!treated_var) %>% 
+                                dplyr::mutate(t = max(t), .by = group) %>% 
+                                dplyr::select(-c(remainder, group)) %>%
+                                
+                                # Generate marginal survival probabilities in treated/untreated group and count
+                                # unweighted number of events by year group
+                                dplyr::summarise(n_event_unweighted = sum(n_event_unweighted, na.rm = TRUE),
+                                          survival_prob = last(survival_prob),
+                                          .by = c(!!treated_var, t)) %>%
+                                
+                                # Suppress data where counts are below censoring threshold
+                                dplyr::mutate(across(c(n_event_unweighted, survival_prob), ~ if_else(n_event_unweighted < censor_counts_threshold, NA_real_, .)))
+                              
+                            } else if(aggregate_across_years == FALSE){
+                              
+                              tbl_survival <- tbl_survival %>%
+                                
+                                # Suppress data where counts are below censoring threshold
+                                dplyr::mutate(across(c(n_event_unweighted, survival_prob), ~ if_else(n_event_unweighted < censor_counts_threshold, NA_real_, .)))
+                              
+                            }
+                            
+                            # Get final period survival difference
+                            tbl_survival <- tbl_survival %>% dplyr::mutate(survival_prob_difference_final_period = {
+                              final_1 <- dplyr::slice_max(dplyr::filter(dplyr::pick(dplyr::everything()), {{exposure_var}} == 1), t, n = 1, with_ties = FALSE)$survival_prob
+                              final_0 <- dplyr::slice_max(dplyr::filter(dplyr::pick(dplyr::everything()), {{exposure_var}} == 0), t, n = 1, with_ties = FALSE)$survival_prob
+                              final_1 - final_0
+                            })
+                            
+                            return(tbl_survival)
   
 }

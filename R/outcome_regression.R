@@ -38,10 +38,11 @@ wlt_estimate_tmle_fold <- function(task, fold, density_ratios_cum, learners_outc
       w <- task$wave_of(t)
       hist_cols <- task$history_wave(w)
     } else {
-      hist_cols <- c(task$W, task$L_at(t))
+      hist_cols <- task$history_wave(task$wave_of(t))
     }
     A_t <- task$A_col_at(t)
     shifted_col <- task$shifted_col_at(t)
+    if(!task$is_wave(t)) shifted_col <- A_t
 
     vars <- c("..wlt_id", hist_cols, A_t, task$Y)
     fam <- if (t != Tt) "continuous" else task$family_type

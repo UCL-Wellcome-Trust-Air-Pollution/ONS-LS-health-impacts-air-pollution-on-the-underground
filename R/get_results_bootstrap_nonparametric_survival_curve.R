@@ -56,12 +56,21 @@ get_results_bootstrap_nonparametric_survival_curve <- function(list_data_bootstr
   event_var <- ensym(event_var)
   exposure_var <- ensym(exposure_var)
   
+  # Select relevant variables to pass to future_map
+  list_data_bootstrap_filtered <- lapply(list_data_bootstrap, function(data)
+    
+    data %>% select(!!time_var, !!event_var, !!exposure_var, ipw)
+    
+    )
+  
   # Generate survival curves using future_map. If 'weighted' == TRUE then estimate
   # inverse probability weights first then construct survival curves. If
   # weighted == 'FALSE' then construct survival curves directly
   if(weighted == TRUE){
     
-  results <- future_map(list_data_bootstrap, .options = furrr_options(seed = TRUE),
+  results <- future_map(list_data_bootstrap_filtered, .options = furrr_options(seed = TRUE,
+                                                    packages = c("dplyr", "tidyr"),
+                                                    globals = list(nonparametric_survival_curve = nonparametric_survival_curve)),
                         
                         function(data){
     
@@ -79,9 +88,12 @@ get_results_bootstrap_nonparametric_survival_curve <- function(list_data_bootstr
                                                  n_years_to_aggregate = n_years_to_aggregate)
     
   })
+    
   } else if(weighted == FALSE){
     
-    results <- future_map(list_data_bootstrap, .options = furrr_options(seed = TRUE),
+    results <- future_map(list_data_bootstrap_filtered, .options = furrr_options(seed = TRUE,
+                                                      packages = c("dplyr", "tidyr"),
+                                                      globals = list(nonparametric_survival_curve = nonparametric_survival_curve)),
                           
                           function(data){
       
@@ -107,4 +119,5 @@ get_results_bootstrap_nonparametric_survival_curve <- function(list_data_bootstr
   # so only need to take the last value for survival_prob and subtract the second-last)
   results <- results %>% mutate(survival_prob_difference_final_period = last(survival_prob) - nth(survival_prob, -2),
                                 .by = id)
+    
 }
